@@ -754,6 +754,50 @@ function renderTranscript(note) {
   return { section, control }
 }
 
+function confirmDeleteNote(note, title, report, control) {
+  if (state.busy || state.selected !== note.id) {
+    report.textContent = '正在处理此笔记，请稍后再试。'
+    return
+  }
+  const account = state.account
+  if (!account?.id) {
+    report.textContent = '请先登录小红书。'
+    return
+  }
+  const dialog = $('delete-confirm')
+  $('delete-confirm-note').textContent = '《' + title + '》'
+  $('delete-confirm-account').textContent = '删除账号 · ' + (account.name || account.id)
+  dialog.returnValue = ''
+  dialog.addEventListener('close', () => {
+    if (dialog.returnValue === 'delete') void deleteNote(note.id, account.id, report, control)
+  }, { once: true })
+  dialog.showModal()
+}
+
+async function deleteNote(id, accountId, report, control) {
+  if (state.busy || state.selected !== id || state.account?.id !== accountId) {
+    report.textContent = '当前笔记或账号状态已变化，请重新确认。'
+    return
+  }
+  state.busy = true
+  control.disabled = true
+  report.textContent = '正在等待小红书确认删除…'
+  try {
+    const result = await api('delete-note', { input: { id, accountId, confirm: true } })
+    if (result.state !== 'deleted') {
+      report.textContent = '删除结果未确认。请先在小红书创作中心核对。'
+      return
+    }
+    if (state.selected === id) closeReader()
+    if (result.librarySaved !== false) {
+      await loadLibrary()
+    }
+    setNotice(result.librarySaved === false ? '小红书已删除这篇笔记。请重新同步工作台列表。' : '笔记已从小红书删除。')
+    if (!state.selected && !$('browser-view').hidden) $('search').focus({ preventScroll: true })
+  } catch (error) { report.textContent = error.message }
+  finally { state.busy = false; control.disabled = false }
+}
+
 function renderReader(note, detail, status = '') {
   transcriptView?.abort()
   const article = $('reader')
@@ -766,8 +810,18 @@ function renderReader(note, detail, status = '') {
   if (!detail?.video) tools.append(original)
   const transcription = detail?.video ? renderTranscript(note) : null
   if (transcription) tools.append(transcription.control)
+  const title = detail?.title || note.title
+  const ownNote = state.scope === 'mine'
+  const deleteStatus = make('p', '', 'meta delete-note-status')
+  deleteStatus.setAttribute('role', 'status')
+  if (ownNote) {
+    const remove = button('删除笔记', () => confirmDeleteNote(note, title, deleteStatus, remove), 'button delete-note')
+    tools.append(remove)
+  }
   article.querySelector('video')?.pause()
-  article.replaceChildren(tools, make('h1', detail?.title || note.title))
+  article.replaceChildren(tools)
+  if (ownNote) article.append(deleteStatus)
+  article.append(make('h1', title))
   const info = [detail?.author || note.author, publication(detail?.published || note.published)].filter(Boolean).join(' · ')
   if (info) article.append(make('p', info, 'meta'))
   if (detail?.video) {

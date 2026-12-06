@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-xhs-workspace",
-  "version": "0.2.33",
+  "version": "0.2.34",
   "type": "module",
   "description": "红薯笔记让你在 DSH 中浏览小红书笔记、收藏和评论，并对笔记提问。",
   "exports": {

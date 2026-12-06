@@ -57,6 +57,11 @@ h1{font-size:clamp(23px,3vw,34px);letter-spacing:-.035em;line-height:1.2}
 #notice[data-error=true],.error{color:var(--error)}
 .reader{max-width:800px;margin:auto;overflow-wrap:anywhere}
 .reader-actions{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:19px}
+.delete-note{color:var(--error)}
+.delete-note-status{margin-bottom:12px}
+.delete-note-status:empty{margin:0}
+.delete-confirm-note{font-weight:650;overflow-wrap:anywhere}
+#delete-confirm-warning{margin-block:16px;color:var(--error)}
 .reader .cover{margin:16px 0;border-radius:10px;aspect-ratio:auto;max-height:480px;object-fit:contain}
 .note-gallery{display:grid;gap:10px;margin:16px 0}
 .note-photo{display:block;max-width:100%;height:auto;max-height:min(78vh,760px);justify-self:center;object-fit:contain;border-radius:10px}

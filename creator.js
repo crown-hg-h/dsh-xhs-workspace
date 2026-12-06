@@ -3,6 +3,8 @@ import { clean, ID } from './data.js'
 export const creatorPublishUrl = 'https://creator.xiaohongshu.com/publish/publish?source=official&target=image'
 const creatorOrigin = new URL(creatorPublishUrl).origin
 const publishPath = '/publish/publish'
+const noteManagerPath = '/new/note-manager'
+const deleteNotePath = '/web_api/sns/capa/postgw/note/delete'
 const isEditor = location => location.origin === creatorOrigin && location.pathname === publishPath
 
 export const publishImageLimits = { count: 18, perImage: 12 * 1024 * 1024, total: 32 * 1024 * 1024 }
@@ -72,6 +74,97 @@ export async function checkCreator(page, account) {
   if (!creatorId || !isEditor(new URL(page.url()))) return { state: 'creator-login', account }
   if (creatorId !== account.id) return { state: 'different-account', account }
   return { state: 'ready', account }
+}
+
+const isNoteManager = url => url.origin === creatorOrigin && url.pathname === noteManagerPath
+const isDeleteRequest = url => url.protocol === 'https:' &&
+  ['edith.xiaohongshu.com', 'creator.xiaohongshu.com'].includes(url.hostname) && url.pathname === deleteNotePath
+
+async function findManagedNote(page, note) {
+  const cards = page.locator('.note-card[data-impression]')
+  // The creator card includes the note ID in its impression data.
+  const target = page.locator('.note-card[data-impression*="' + note.id + '"]').filter({ visible: true })
+  await page.locator('.notes-container').waitFor({ timeout: 10_000 })
+  if (!await target.count() && note.title && note.title !== '未命名笔记') {
+    const search = page.getByPlaceholder('搜索已发布的笔记', { exact: true })
+    if (await search.isVisible()) {
+      await search.fill(note.title, { timeout: 2500 })
+      await target.waitFor({ timeout: 2500 }).catch(() => {})
+    }
+  }
+  for (let step = 0; step < 10 && !await target.count(); step += 1) {
+    const next = page.locator('#notes-request').filter({ visible: true })
+    if (await next.count() !== 1) break
+    const count = await cards.count()
+    await next.scrollIntoViewIfNeeded({ timeout: 2500 }).catch(() => {})
+    await page.waitForFunction(previous => document.querySelectorAll('.note-card').length > previous,
+      count, { timeout: 2500 }).catch(() => {})
+    if (await cards.count() <= count) break
+  }
+  if (await target.count() !== 1) throw new Error('创作中心未能定位这篇笔记。请先在创作中心核对笔记和账号。')
+  return target
+}
+
+export async function deletePhotoOrVideoNote(page, account, note) {
+  const url = creatorOrigin + noteManagerPath
+  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20_000 })
+  const identity = await page.waitForFunction(readCreatorId, creatorOrigin, { timeout: 9000 }).catch(() => null)
+  const creatorId = await identity?.jsonValue()
+  if (!creatorId || !isNoteManager(new URL(page.url()))) throw new Error('请先在创作中心登录与工作台相同的小红书账号。')
+  if (creatorId !== account.id) throw new Error('创作中心与工作台登录的是不同账号，请切换为同一账号。')
+  if (!ID.test(note.id)) throw new Error('笔记标识无效。')
+
+  const target = await findManagedNote(page, note)
+  let armed = false
+  let submitted
+  let block
+  const blocked = new Promise(resolve => { block = resolve })
+  await page.route(isDeleteRequest, async route => {
+    const request = route.request()
+    if (request.method() === 'OPTIONS') return route.fallback()
+    let targetId
+    try { targetId = request.postDataJSON()?.note_id } catch {}
+    if (armed && !submitted && request.method() === 'POST' && targetId === note.id) {
+      submitted = request
+      return route.fallback()
+    }
+    block()
+    await route.abort().catch(() => {})
+  })
+
+  await target.hover({ timeout: 5000 })
+  const remove = target.locator('.note-card__action-btn--del:not(.note-card__action-btn--disabled)')
+  await remove.click({ timeout: 5000 }).catch(cause => {
+    throw new Error('创作中心当前未提供这篇笔记的删除操作。', { cause })
+  })
+  const confirmation = page.locator('.modal-container').filter({
+    visible: true,
+    has: page.locator('.modal-title').filter({ hasText: /^\s*删除笔记\s*$/ })
+  })
+  const confirm = confirmation.locator('.confirm-button').filter({ hasText: /^\s*(确定|确认删除|删除)\s*$/ })
+  try {
+    await confirm.click({ trial: true, timeout: 7000 })
+    await confirmation.locator('.cancel-button').waitFor({ state: 'visible', timeout: 1500 })
+  } catch (cause) {
+    throw new Error('创作中心未显示可确认的删除窗口，请在创作中心查看该笔记。', { cause })
+  }
+  if (!isNoteManager(new URL(page.url())) || (await page.evaluate(readCreatorId, creatorOrigin)) !== account.id) {
+    throw new Error('创作中心账号或页面发生变化，请重新核对。')
+  }
+  const confirmationResponse = page.waitForResponse(response => response.request() === submitted,
+    { timeout: 20_000 }).catch(() => null)
+  armed = true
+  await confirm.click({ timeout: 5000 }).catch(() => {})
+  const response = await Promise.race([confirmationResponse, blocked])
+  const body = await response?.json().catch(() => null)
+  if (response?.ok() && body?.success !== false && (body?.success === true || body?.code === 0)) {
+    return { state: 'deleted' }
+  }
+  if (!submitted) throw new Error('创作中心未提交删除请求，请核对笔记后重试。')
+  if (body?.success === false || (Number.isInteger(body?.code) && body.code !== 0)) {
+    throw new Error(clean(body.msg || body.message, 150) || '小红书拒绝了本次删除。')
+  }
+  return { state: 'unknown' }
 }
 
 function confirmVisibility(page, label) {

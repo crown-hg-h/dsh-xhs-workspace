@@ -256,6 +256,36 @@ export function createWorkspace(root, browser = createBrowser(join(root, 'firefo
         if (linked && result.state === 'published') publishDraft.clear(linked.revision)
         return json(response, 200, result)
       }
+      if (request.method === 'POST' && path === '/api/delete-note') {
+        const input = await readInput(request, 4096)
+        const result = await mutate('删除笔记', async () => {
+          if (input.confirm !== true || typeof input.id !== 'string' || !ID.test(input.id)) {
+            throw bad('请先核对笔记和账号，再确认删除。')
+          }
+          const data = await store.read()
+          if (!data.account || data.account.id !== input.accountId) throw bad('小红书账号已切换，请重新确认删除。', 409)
+          const note = data.notes.mine.find(row => row.id === input.id)
+          if (!note) throw bad('只能删除「我的笔记」中的笔记。', 404)
+          const result = await browser.deleteNote(note, data.account.id)
+          if (result.state !== 'deleted') return result
+
+          const notes = Object.fromEntries(Object.entries(data.notes).map(([scope, rows]) =>
+            [scope, rows.filter(row => row.id !== note.id)]))
+          const folders = data.folders.map(folder => ({ ...folder, ids: folder.ids.filter(id => id !== note.id) }))
+          const details = { ...data.details }
+          delete details[note.id]
+          const sync = Object.fromEntries(Object.entries(data.sync).map(([scope, entry]) =>
+            [scope, notes[scope] ? { ...entry, count: notes[scope].length } : entry]))
+          for (const [scope, view] of views) if (view.noteId === note.id) views.delete(scope)
+          try {
+            await store.put({ ...data, notes, folders, details, sync })
+          } catch {
+            return { ...result, librarySaved: false }
+          }
+          return result
+        })
+        return json(response, 200, result)
+      }
       if (request.method === 'GET' && path === '/api/note') {
         const data = await store.read()
         const note = findNote(data, url.searchParams.get('id'))

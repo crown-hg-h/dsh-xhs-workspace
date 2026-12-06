@@ -4,7 +4,7 @@ import jsQR from 'jsqr'
 import { PNG } from 'pngjs'
 import { clean, COMMENT_ID, HOME, imageUrl, isNoteSite, normalizeNote, REDNOTE } from './data.js'
 import { installFirefox } from './browser-runtime.js'
-import { checkCreator, creatorPublishUrl, publishPhotoNote } from './creator.js'
+import { checkCreator, creatorPublishUrl, deletePhotoOrVideoNote, publishPhotoNote } from './creator.js'
 
 const explore = HOME + '/explore'
 const pageOptions = { waitUntil: 'domcontentloaded', timeout: 25_000 }
@@ -694,6 +694,10 @@ export function createBrowser(root) {
   return { startLogin, status, loginCode, loginIssue, loginPhase, sync, findOwnNote, detail, comment, withMediaPage,
     publishingStatus: () => withAccount(checkCreator),
     publish: (draft, signal) => withAccount(async (page, user) => ({ ...await publishPhotoNote(page, user, draft, signal), account: user })),
+    deleteNote: (note, accountId) => withAccount((page, user) => {
+      if (user.id !== accountId) throw new Error('小红书账号已切换，请重新确认删除。')
+      return deletePhotoOrVideoNote(page, user, note)
+    }),
     openCreatorLogin, async close() {
       closing = true
       await opening?.catch(() => {})

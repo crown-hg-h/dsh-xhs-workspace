@@ -132,6 +132,16 @@
       <button type="submit" class="button primary" value="send">确认发送</button>
     </form>
   </dialog>
+  <dialog id="delete-confirm" aria-labelledby="delete-confirm-title" aria-describedby="delete-confirm-warning">
+    <h1 id="delete-confirm-title">删除笔记</h1>
+    <p id="delete-confirm-note" class="delete-confirm-note"></p>
+    <p id="delete-confirm-account" class="meta"></p>
+    <p id="delete-confirm-warning">这篇笔记将从小红书删除，无法恢复。</p>
+    <form method="dialog" class="confirm-actions">
+      <button type="submit" class="button" value="cancel" autofocus>取消</button>
+      <button type="submit" class="button primary" value="delete">确认删除</button>
+    </form>
+  </dialog>
   <dialog id="publish-confirm" aria-labelledby="publish-confirm-title">
     <h1 id="publish-confirm-title">确认发布到小红书</h1>
     <p id="publish-target" class="meta"></p>
