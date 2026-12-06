@@ -236,14 +236,24 @@ export async function publishPhotoNote(page, account, draft, signal) {
 
   const editor = page.locator('.ProseMirror[contenteditable="true"]').filter({ visible: true }).first()
   const normalizeText = text => text.replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ').trim()
+  const editorBody = normalizeText(draft.body)
   try {
     await title.fill(draft.title, { timeout: 8000 })
     await editor.fill('', { timeout: 8000 })
-    for (const [index, line] of normalizeText(draft.body).split('\n').entries()) {
-      if (index) await editor.press('Shift+Enter')
+    for (const [index, line] of editorBody.split('\n').entries()) {
+      if (index) await editor.press('Enter')
       if (line) await page.keyboard.insertText(line)
     }
-    if (await title.inputValue() !== draft.title || normalizeText(await editor.innerText()) !== normalizeText(draft.body)) {
+    const written = await editor.evaluate(element => {
+      // Rendered innerText adds spacing around paragraphs. The publisher serializes each paragraph as a line.
+      const paragraphs = [...element.children]
+      if (paragraphs.length && paragraphs.every(node => node.tagName === 'P') &&
+          ![...element.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim())) {
+        return paragraphs.map(node => node.textContent).join('\n')
+      }
+      return element.innerText
+    })
+    if (await title.inputValue() !== draft.title || normalizeText(written) !== editorBody) {
       throw new Error('核对编辑器内容失败。')
     }
   } catch (cause) {
