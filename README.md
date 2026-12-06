@@ -8,9 +8,18 @@
 
 ## 界面演示
 
-[观看 27 秒操作演示](./docs/demo/rednote-demo.mp4) · 按关键词找收藏、展开视频文字稿，再看右侧 DSH 对话如何改左侧草稿，以及发布前如何预览。
+约 27 秒的操作演示，展示收藏检索、视频文字稿、右侧 DSH 对话改写左侧草稿，以及发布前的预览。
+
+![红薯笔记操作演示，包含搜索收藏、展开视频文字稿、同步草稿和预览发布](./docs/demo/rednote-demo.gif)
+
+[打开清晰版视频](https://cdn.jsdelivr.net/gh/crown-hg-h/dsh-xhs-workspace@c2cbb982e3d6dd5f617b2c41227b6e2ed260a6f1/docs/demo/rednote-demo.mp4) · [下载 MP4](./docs/demo/rednote-demo.mp4?raw=true)
+
+<details>
+<summary>查看收藏工作台截图</summary>
 
 ![红薯笔记的全部收藏，左侧可切换专辑，右侧显示六篇示例笔记](./docs/demo/favorites.jpg)
+
+</details>
 
 截图和视频来自运行中的插件界面，使用示例账号和内容。
 
