@@ -276,6 +276,17 @@ let publishDraftId
 let publishPending = false
 let publishUnconfirmed = false
 let publishPreparing = false
+let publishSwitching = false
+const unconfirmedDrafts = new Set()
+const isPublishSession = id => typeof id === 'string' && /^xhs-workspace-publish(?:-[a-f0-9]{32})?$/.test(id)
+const requestedSession = new URLSearchParams(window.location.search).get('publishSession')
+let publishSessionId = isPublishSession(requestedSession) ? requestedSession : 'xhs-workspace-publish'
+const draftRequest = (sessionId, options) => api('publish/draft', { ...options, params: { sessionId } })
+
+function startDraftView() {
+  draftView = { controller: new AbortController(), id: publishSessionId }
+  void refreshLinkedDraft(draftView)
+}
 
 function showPublish() {
   if (!$('publish-view').hidden) return
@@ -289,8 +300,8 @@ function showPublish() {
   $('publish-view').hidden = false
   document.querySelector('.main').scrollTop = 0
   postParent({ type: 'xhs:section', section: 'publish' })
-  draftView = { controller: new AbortController() }
-  void refreshLinkedDraft(draftView)
+  void api('publish/sessions').then(({ ids }) => postParent({ type: 'xhs:publish-history', ids })).catch(() => {})
+  startDraftView()
   if (!publishPending && !publishUnconfirmed) void checkPublishAccount()
 }
 
@@ -336,7 +347,7 @@ function applyLinkedDraft(draft) {
 
 async function refreshLinkedDraft(view) {
   try {
-    const draft = await api('publish/draft', { signal: view.controller.signal })
+    const draft = await draftRequest(view.id, { signal: view.controller.signal })
     if (draftView === view) applyLinkedDraft(draft)
   } catch {} finally {
     if (draftView === view) view.timer = setTimeout(() => void refreshLinkedDraft(view), 600)
@@ -349,15 +360,51 @@ function stopDraftView() {
   draftView = undefined
 }
 
+async function selectPublishDraft(id) {
+  const reply = error => postParent({ type: 'xhs:publish-session-result', id, error })
+  if (!isPublishSession(id)) return
+  if (id === publishSessionId) return reply()
+  if (publishSwitching || publishPending || publishPreparing || $('publish-confirm').open || $('publish-photo').open) {
+    return reply('请先结束当前预览或发布，再切换对话。')
+  }
+  publishSwitching = true
+  lockPublishFields()
+  try {
+    await flushDraftEdits()
+    const draft = await draftRequest(id)
+    stopDraftView()
+    publishSessionId = id
+    publishUnconfirmed = unconfirmedDrafts.has(id)
+    publishDraftId = undefined
+    linkedDraft = undefined
+    applyLinkedDraft(draft)
+    if (!$('publish-view').hidden) {
+      startDraftView()
+      if (publishUnconfirmed) {
+        publishCheck?.abort()
+        $('publish-login').hidden = false
+        $('publish-recheck').hidden = true
+        setText('publish-status', '此草稿的发布结果未确认。请先到小红书创作中心核对。')
+      } else void checkPublishAccount()
+    }
+    reply()
+  } catch (error) { reply(error.message) }
+  finally {
+    publishSwitching = false
+    lockPublishFields()
+  }
+}
+
 function flushDraftEdits() {
   clearTimeout(draftTimer)
   if (draftSave) return draftSave
+  const sessionId = publishSessionId
   draftSave = (async () => {
     while (Object.keys(draftEdits).length) {
       const changes = { ...draftEdits }
       const patch = { ...changes }
       if (changes.images) patch.images = await Promise.all(changes.images.map(async file => ({ name: file.name, data: await encodeImage(file) })))
-      const updated = await api('publish/draft', { input: patch })
+      const updated = await draftRequest(sessionId, { input: patch })
       for (const [field, value] of Object.entries(changes)) if (draftEdits[field] === value) delete draftEdits[field]
       applyLinkedDraft(updated)
     }
@@ -388,7 +435,7 @@ function updatePublishImages() {
   saveDraftEdits()
 }
 
-const draftImageUrl = image => './api/publish/draft/images/' + image.id
+const draftImageUrl = image => './api/publish/draft/images/' + image.id + '?sessionId=' + publishSessionId
 
 function renderPublishImages(id, images) {
   const gallery = $(id)
@@ -431,7 +478,7 @@ function stepPublishPhoto(offset) {
 
 function lockPublishFields() {
   for (const id of ['note-title', 'note-body', 'note-images', 'note-visibility', 'publish-preview']) {
-    $(id).disabled = publishPending || publishUnconfirmed
+    $(id).disabled = publishPending || publishUnconfirmed || publishSwitching
   }
   $('publish-reset').hidden = !publishUnconfirmed
 }
@@ -474,6 +521,7 @@ function encodeImage(file) {
 }
 
 function resetPublishDraft() {
+  unconfirmedDrafts.delete(publishSessionId)
   publishUnconfirmed = false
   publishDraftId = undefined
   $('publish-form').reset()
@@ -486,7 +534,7 @@ function resetPublishDraft() {
 
 async function openPublishPreview(event) {
   event.preventDefault()
-  if (publishPending || publishUnconfirmed || publishPreparing) return
+  if (publishPending || publishUnconfirmed || publishPreparing || publishSwitching) return
   if (!publishAccount) {
     $('publish-recheck').hidden = false
     $('publish-recheck').focus()
@@ -496,7 +544,7 @@ async function openPublishPreview(event) {
   publishPreparing = true
   try {
     await flushDraftEdits()
-    shared = await api('publish/draft')
+    shared = await draftRequest(publishSessionId)
     if (Object.keys(draftEdits).length) return
     applyLinkedDraft(shared)
   } catch (error) { draftMessage(error.message); return }
@@ -506,7 +554,7 @@ async function openPublishPreview(event) {
   if (!shared.images.length) { draftMessage('请添加至少一张配图。'); $('note-images').focus(); return }
   const visibility = [...publishVisibility()].find(option => option.value === shared.visibility)
   if (!visibility) { draftMessage('请选择有效的笔记可见范围。'); return }
-  const draft = { draftRevision: shared.revision, accountId: publishAccount.id,
+  const draft = { sessionId: publishSessionId, draftRevision: shared.revision, accountId: publishAccount.id,
     requestId: publishDraftId ??= [...crypto.getRandomValues(new Uint8Array(16))].map(byte => byte.toString(16).padStart(2, '0')).join('') }
   setText('publish-target', '发布账号 · ' + (publishAccount.name || '已登录的小红书账号'))
   setText('publish-visibility-preview', '可见范围 · ' + visibility.labels[0].textContent.trim())
@@ -523,17 +571,20 @@ async function openPublishPreview(event) {
 }
 
 async function sendPublishDraft(draft) {
-  if (publishPending || publishUnconfirmed) return
+  if (publishPending || publishUnconfirmed || publishSwitching || draft.sessionId !== publishSessionId) return
   publishPending = true
   lockPublishFields()
   setText('publish-status', '正在上传配图并发布笔记…')
   try {
     const result = await api('publish', { input: { ...draft, confirm: true } })
     if (result.state === 'published') {
-      void api('publish/draft').then(applyLinkedDraft).catch(() => {})
+      void draftRequest(draft.sessionId).then(updated => {
+        if (draft.sessionId === publishSessionId) applyLinkedDraft(updated)
+      }).catch(() => {})
       setText('publish-status', '笔记已提交到小红书。审核状态可在创作中心查看。')
     } else {
       publishUnconfirmed = true
+      unconfirmedDrafts.add(draft.sessionId)
       $('publish-login').hidden = false
       setText('publish-status', '发布结果未确认。请先到创作中心查看，避免重复发布。')
     }
@@ -566,7 +617,7 @@ async function requestLogin(retry, mode = 'inline') {
   $('renew').disabled = true
   $('window-login').disabled = true
   displayLoginCode()
-  $('login-status').textContent = mode === 'window' ? '正在打开登录窗口…' : '正在获取大陆版登录二维码…'
+  $('login-status').textContent = mode === 'window' ? '正在打开登录窗口…' : '正在获取登录二维码…'
   try {
     const data = await api('login', { input: { retry, mode } })
     if (request !== loginRequest || !$('login').open) return
@@ -590,7 +641,7 @@ async function requestLogin(retry, mode = 'inline') {
           displayLoginCode()
           $('login-status').textContent = status.message || {
             redirected: '官网已跳转到 RedNote，请查看登录页面。',
-            'site-error': '小红书大陆版返回登录错误，请查看登录页面。',
+            'site-error': '小红书登录暂时出错，请查看登录页面。',
             expired: mode === 'inline' ? '二维码已失效，请在这里刷新重试。' : '二维码已失效，请在登录窗口刷新二维码。',
             closed: '登录页面已关闭。需要时可重新打开。'
           }[status.phase]
@@ -1069,9 +1120,12 @@ $('export-summary').addEventListener('click', async () => {
 })
 $('chat').addEventListener('click', () => postParent({ type: 'xhs:toggle-chat' }))
 window.addEventListener('message', event => {
-  if (event.origin !== window.location.origin || event.source !== window.parent || event.data?.type !== 'xhs:chat-state') return
-  $('chat').setAttribute('aria-expanded', String(event.data.open))
-  if (event.data.restoreFocus) $('chat').focus()
+  if (event.origin !== window.location.origin || event.source !== window.parent) return
+  if (event.data?.type === 'xhs:select-publish-session') void selectPublishDraft(event.data.id)
+  if (event.data?.type === 'xhs:chat-state') {
+    $('chat').setAttribute('aria-expanded', String(event.data.open))
+    if (event.data.restoreFocus) $('chat').focus()
+  }
 })
 $('import').addEventListener('change', async event => {
   const input = event.currentTarget

@@ -1,9 +1,11 @@
+import { constants } from 'node:fs'
 import { access, mkdir } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import jsQR from 'jsqr'
 import { PNG } from 'pngjs'
 import { clean, COMMENT_ID, HOME, imageUrl, isNoteSite, normalizeNote, REDNOTE } from './data.js'
 import { installFirefox } from './browser-runtime.js'
+import { linuxLibraryEnvironment, prepareLinuxLibraries } from './linux-browser-libraries.js'
 import { checkCreator, creatorPublishUrl, deletePhotoOrVideoNote, publishPhotoNote } from './creator.js'
 
 const explore = HOME + '/explore'
@@ -14,10 +16,14 @@ const authSelector = '.main-container .user .link-wrapper .channel'
 const qrSelector = '.login-container .qrcode-img, .login-container canvas[class*="qr"], .login-container img[class*="qr"], .qrcode.force-light img.qrcode-img'
 const scanPhases = ['waiting', 'scanned', 'confirmed', 'expired']
 const redirectedMessage = '小红书大陆站将当前连接跳转到了 RedNote。请切换到能正常打开大陆官网的网络后刷新。'
-const siteErrorMessage = '小红书大陆版返回登录错误。请稍后重试。'
+const siteErrorMessage = '小红书登录暂时出错，请稍后重试。'
 const setupMessage = '首次使用，正在下载工作台浏览器。下载完成后会自动继续登录。'
 const setupErrorMessage = '工作台浏览器下载失败。请检查网络后重试。'
 const browserMissing = 'XHS_BROWSER_MISSING'
+const librariesMissing = 'XHS_BROWSER_LIBRARIES_MISSING'
+const librarySetupMessage = '正在为工作台准备 Linux 浏览器运行库。完成后会自动继续登录。'
+const librarySetupError = '工作台浏览器运行库准备失败。请检查当前 Linux 软件源是否可用，再刷新重试。'
+const profileErrorMessage = '工作台浏览器无法读取自己的配置目录。请检查红薯笔记数据目录的访问权限后重试。'
 
 function loginBlock(page) {
   if (!page || page.isClosed()) return null
@@ -155,16 +161,26 @@ export function createBrowser(root) {
   let restoring
   let attempt
   let setup
+  let setupKind
+  let setupFailure
 
-  function beginSetup() {
+  function beginSetup(kind = setupKind, executable) {
+    const libraries = kind === librariesMissing
+    const message = libraries ? librarySetupMessage : setupMessage
     if (setup !== 'browser-setup') {
       setup = 'browser-setup'
-      void installFirefox().then(
+      setupKind = kind
+      const prepare = libraries ? () => prepareLinuxLibraries(resolve(root), executable) : installFirefox
+      void Promise.resolve().then(prepare).then(
         () => { setup = 'browser-ready' },
-        () => { setup = 'browser-failed' }
+        error => {
+          setupFailure = libraries && ['XHS_LINUX_UNSUPPORTED', 'XHS_LINUX_LINKS', 'XHS_LINUX_DOWNLOAD_TIMEOUT'].includes(error.code) ? error.message
+            : libraries ? librarySetupError : setupErrorMessage
+          setup = 'browser-failed'
+        }
       )
     }
-    return { phase: 'browser-setup', message: setupMessage }
+    return { phase: 'browser-setup', message }
   }
 
   function observeLogin(page) {
@@ -227,21 +243,41 @@ export function createBrowser(root) {
   async function openBrowser(show) {
     if (context) await context.close()
     const { firefox } = await import('playwright')
-    await mkdir(root, { recursive: true, mode: 0o700 })
+    const profile = resolve(root)
+    // Firefox resolves its application data separately from Playwright's explicit profile.
+    const appData = join(dirname(profile), 'firefox-app-data')
+    const localData = join(appData, 'local')
     try {
-      context = await firefox.launchPersistentContext(root, {
+      await mkdir(profile, { recursive: true, mode: 0o700 })
+      await mkdir(localData, { recursive: true, mode: 0o700 })
+      for (const directory of [profile, appData, localData]) {
+        await access(directory, constants.R_OK | constants.W_OK | constants.X_OK)
+      }
+    } catch (cause) {
+      throw new Error(profileErrorMessage, { cause })
+    }
+    const env = { ...process.env, MOZ_APP_DATA: appData, MOZ_LOCAL_APP_DATA: localData }
+    const withLibraries = process.platform === 'linux' && await linuxLibraryEnvironment(profile, env)
+    const executable = firefox.executablePath()
+    try {
+      context = await firefox.launchPersistentContext(profile, {
+        env: withLibraries || env,
+        ...(withLibraries && { executablePath: executable }),
         headless: !show, locale: 'zh-CN', viewport: { width: 1280, height: 900 },
         timeout: 20_000
       })
     } catch (error) {
       if (/Singleton|profile.*in use/i.test(error.message)) throw new Error('工作台的浏览器配置正在使用中。请关闭另一处工作台后重试。')
-      if (/Executable doesn.t exist at/i.test(error.message)) {
+      if (/Executable doesn.t exist at|browser executable does not exist/i.test(error.message)) {
         throw Object.assign(new Error('请先在工作台完成扫码登录。'), { code: browserMissing })
       }
-      if (/missing dependencies|shared libraries|lib\w+\.so/i.test(error.message)) {
-        throw new Error('系统缺少浏览器运行库，请按 Playwright 的系统依赖说明安装后重试。')
+      if (process.platform === 'linux' && !withLibraries && /missing dependencies|missing libraries|error while loading shared libraries/i.test(error.message)) {
+        throw Object.assign(new Error(librarySetupMessage, { cause: error }), { code: librariesMissing, executable })
       }
-      throw new Error('无法启动工作台浏览器，请重开 DSH 后重试。')
+      if (/profile missing|could not find profile folder|profile cannot be loaded/i.test(error.message)) {
+        throw new Error(profileErrorMessage, { cause: error })
+      }
+      throw new Error('无法启动工作台浏览器，请重开 DSH 后重试。', { cause: error })
     }
     setup = undefined
     visible = show
@@ -281,7 +317,7 @@ export function createBrowser(root) {
         if (user && context === ctx) who = user
         return who
       } catch (error) {
-        if (error.code === browserMissing || (ctx && context !== ctx)) return who
+        if (error.code === browserMissing || error.code === librariesMissing || (ctx && context !== ctx)) return who
         throw error
       } finally { await page?.close().catch(() => {}) }
     })().finally(() => { restoring = undefined })
@@ -302,12 +338,13 @@ export function createBrowser(root) {
     try {
       ctx = await browser(mode === 'window')
     } catch (error) {
-      if (error.code === browserMissing) {
-        if (setup === 'browser-ready') {
+      if (error.code === browserMissing || error.code === librariesMissing) {
+        if (setup === 'browser-ready' && setupKind === error.code) {
+          setupFailure = setupKind === librariesMissing ? librarySetupError : setupErrorMessage
           setup = 'browser-failed'
-          return { phase: setup, message: setupErrorMessage }
+          return { phase: setup, message: setupFailure }
         }
-        return beginSetup()
+        return beginSetup(error.code, error.executable)
       }
       if (setup === 'browser-ready') setup = undefined
       throw error
@@ -391,7 +428,11 @@ export function createBrowser(root) {
   async function loginCode() {
     return loginPage && !loginPage.isClosed() ? readQr(loginPage).catch(() => null) : null
   }
-  function loginIssue() { return setup === 'browser-failed' ? setupErrorMessage : loginBlock(loginPage)?.message }
+  function loginIssue() {
+    if (setup === 'browser-failed') return setupFailure
+    if (setup === 'browser-setup') return setupKind === librariesMissing ? librarySetupMessage : setupMessage
+    return loginBlock(loginPage)?.message
+  }
   function loginPhase() {
     if (setup) return setup
     if (loginPage?.isClosed()) return 'closed'

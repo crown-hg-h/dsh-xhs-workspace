@@ -7,7 +7,7 @@ import { publishInputLimit, validatePublish } from './creator.js'
 import { registerChatPublish, registerChatReply, registerLinkedDraftTools } from './chat-publish.js'
 import { clean, COMMENT_ID, ID, importReport, normalizeNote, queryNotes, SCOPES } from './data.js'
 import { buildReport, reportMarkdown, summarizeReport } from './export.js'
-import { createPublishDraft, describeDraft, publishSession } from './publish-draft.js'
+import { createPublishDrafts, describeDraft, isPublishSession } from './publish-draft.js'
 import { createVideoQuestion, renderVideoQuestion } from './video-question.js'
 import { createVideoTranscripts } from './video-transcripts.js'
 
@@ -98,7 +98,7 @@ function createStore(root) {
 
 export function createWorkspace(root, browser = createBrowser(join(root, 'firefox-profile'))) {
   const store = createStore(root)
-  const publishDraft = createPublishDraft()
+  const publishDrafts = createPublishDrafts(root)
   const transcripts = createVideoTranscripts(root, browser)
   const views = new Map()
   const publishAttempts = new Map()
@@ -228,16 +228,21 @@ export function createWorkspace(root, browser = createBrowser(join(root, 'firefo
       if (request.method === 'GET' && path === '/api/publish/status') {
         return json(response, 200, await browser.publishingStatus())
       }
+      if (request.method === 'GET' && path === '/api/publish/sessions') {
+        return json(response, 200, { ids: await publishDrafts.savedSessions() })
+      }
       if (path === '/api/publish/draft') {
-        if (request.method === 'GET') return json(response, 200, describeDraft(publishDraft.read()))
+        const draft = publishDrafts.forSession(url.searchParams.get('sessionId') ?? undefined)
+        if (request.method === 'GET') return json(response, 200, describeDraft(await draft.read()))
         if (request.method === 'POST') {
           const patch = await readInput(request, publishInputLimit)
-          return json(response, 200, describeDraft(publishDraft.update(patch)))
+          return json(response, 200, describeDraft(await draft.update(patch)))
         }
       }
       const draftImage = path.match(/^\/api\/publish\/draft\/images\/([a-f0-9-]{36})$/)
       if (request.method === 'GET' && draftImage) {
-        const image = publishDraft.read().images.find(image => image.id === draftImage[1])
+        const draft = publishDrafts.forSession(url.searchParams.get('sessionId') ?? undefined)
+        const image = (await draft.read()).images.find(image => image.id === draftImage[1])
         if (!image) throw bad('这张配图已移除。', 404)
         response.writeHead(200, { 'content-type': image.mimeType, 'content-length': image.buffer.length,
           'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
@@ -249,11 +254,12 @@ export function createWorkspace(root, browser = createBrowser(join(root, 'firefo
       }
       if (request.method === 'POST' && path === '/api/publish') {
         const input = await readInput(request, publishInputLimit)
-        const linked = input.draftRevision === undefined ? null : publishDraft.read(input.draftRevision)
+        const sessionDraft = input.draftRevision === undefined ? null : publishDrafts.forSession(input.sessionId)
+        const linked = sessionDraft ? await sessionDraft.read(input.draftRevision) : null
         const draft = validatePublish(linked ? { ...input, title: linked.title, body: linked.body, visibility: linked.visibility,
           images: linked.images.map(image => image.buffer.toString('base64')) } : input)
         const result = await publish(draft)
-        if (linked && result.state === 'published') publishDraft.clear(linked.revision)
+        if (linked && result.state === 'published') await sessionDraft.clear(linked.revision).catch(() => {})
         return json(response, 200, result)
       }
       if (request.method === 'POST' && path === '/api/delete-note') {
@@ -538,7 +544,7 @@ export function createWorkspace(root, browser = createBrowser(join(root, 'firefo
     return { video: detail?.video, transcript, title: detail?.title || note.title, accountId: data.account?.id, isCurrent }
   }
 
-  return { handle, lookup, currentNote, selectedVideo, publish, publishDraft, prepareChatReply, sendChatReply,
+  return { handle, lookup, currentNote, selectedVideo, publish, publishDrafts, prepareChatReply, sendChatReply,
     publishingStatus: () => browser.publishingStatus(), close: () => {
     transcripts.close()
     return browser.close()
@@ -557,7 +563,7 @@ export function apply(ctx, config) {
   ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: prefix, handler: (req, res) => workspace.handle(req, res, ctx) }), '红薯笔记 HTTP')
   ctx.effect(() => () => { void workspace.close()?.catch(() => {}) }, '小红书浏览器')
   registerChatPublish(ctx, workspace)
-  registerLinkedDraftTools(ctx, workspace.publishDraft)
+  registerLinkedDraftTools(ctx, workspace.publishDrafts)
   registerChatReply(ctx, workspace)
   ctx.tools.register({
     name: 'xhs_workspace_lookup',
@@ -593,10 +599,10 @@ export function apply(ctx, config) {
   ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
     const reply = await next()
     const sessionId = context.agent?.session?.id
-    if (sessionId === publishSession) return { ...reply, contexts: [...reply.contexts, {
+    if (isPublishSession(sessionId)) return { ...reply, contexts: [...reply.contexts, {
       name: 'xhs-workspace-publish',
       text: '这是红薯笔记「发笔记」的独立对话。帮用户起草和修改小红书图文笔记，标题最多 20 字，正文最多 1000 字。' +
-        '左侧表单是共享草稿。用户要求写、填入或改写时，先调用 xhs_read_publish_draft 获取当前内容和版本，再用 xhs_update_publish_draft 把写好的字段直接填到左侧。' +
+        '每个发笔记对话拥有自己的草稿，用户选中本对话时左侧显示该草稿。用户要求写、填入或改写时，先调用 xhs_read_publish_draft 获取当前内容和版本，再用 xhs_update_publish_draft 更新本对话的草稿。' +
         '用户指定可见范围时，用 xhs_update_publish_draft 设置 visibility（public 公开可见、private 仅自己可见、mutuals 仅互关好友可见）。其他草稿编辑沿用当前范围。' +
         '用户明确要求加入生成的配图时，通过 imagePaths 填到草稿。用户要求查看配图内容时，用 xhs_read_publish_draft 的 imageNumbers。' +
         '仅要求起草或修改时更新草稿即可。只有用户明确要求发布才调用 xhs_publish_photo_note；发布左侧草稿时传 useLinkedDraft: true，工具会要求用户核对并确认。'

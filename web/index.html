@@ -47,7 +47,7 @@
           <div class="heading">
             <div>
               <h1 id="publish-title">发笔记</h1>
-              <p class="meta">和 AI 共用这份草稿。对话里写好或改好的内容会自动填到这里。</p>
+              <p class="meta">这里显示当前对话的草稿。在右侧新建或切换对话，可以继续编辑各自的内容。</p>
             </div>
           </div>
           <form id="publish-form" method="post" action="./api/publish" aria-labelledby="publish-title">
@@ -115,8 +115,8 @@
   </div>
   <dialog id="login" aria-labelledby="login-title">
     <form method="dialog" class="dialog-close"><button class="button icon-button" type="submit" aria-label="关闭扫码窗口">×</button></form>
-    <h1 id="login-title">扫码登录小红书大陆版</h1>
-    <img id="login-qr" alt="小红书大陆版登录二维码" hidden>
+    <h1 id="login-title">扫描登录</h1>
+    <img id="login-qr" alt="小红书登录二维码" hidden>
     <p id="login-status" class="meta" role="status"></p>
     <div class="export-formats login-actions">
       <button type="button" id="renew" class="button" autofocus>刷新二维码</button>

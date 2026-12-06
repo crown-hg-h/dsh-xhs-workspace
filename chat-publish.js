@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { clean } from './data.js'
 import { noteVisibilities, publishImageLimits, validatePhotoDraft } from './creator.js'
-import { describeDraft, publishSession } from './publish-draft.js'
+import { describeDraft, isPublishSession } from './publish-draft.js'
 import { modelCanSeeImages } from './video-question.js'
 
 const selectionId = 'xhs-confirm-publish'
@@ -82,13 +82,12 @@ async function attachedImages(ctx, refs, signal) {
   return { images }
 }
 
-export function registerLinkedDraftTools(ctx, draft) {
+export function registerLinkedDraftTools(ctx, drafts) {
   const output = { schema: {}, render(_args, { attachments = [], ...result }) {
     return [{ type: 'text', text: JSON.stringify(result) }, ...attachments.flatMap(({ number, attachment }) => [
       { type: 'text', text: '左侧草稿配图 ' + number }, { type: 'image', attachment }
     ])]
   } }
-  const inPublishSession = exec => exec?.agent?.session?.id === publishSession
   const unavailable = { state: 'unavailable', message: '请在红薯笔记左侧「发笔记」专栏的 AI 对话里使用共享草稿。' }
   ctx.tools.register({
     name: 'xhs_read_publish_draft', environment: 'independent',
@@ -97,8 +96,9 @@ export function registerLinkedDraftTools(ctx, draft) {
       imageNumbers: { type: 'array', maxItems: maxImages, uniqueItems: true, items: { type: 'integer', minimum: 1, maximum: maxImages } }
     } }, output,
     async execute({ imageNumbers }, exec) {
-      if (!inPublishSession(exec)) return unavailable
-      const snapshot = draft.read()
+      const sessionId = exec?.agent?.session?.id
+      if (!isPublishSession(sessionId)) return unavailable
+      const snapshot = await drafts.forSession(sessionId).read()
       const result = describeDraft(snapshot)
       if (!imageNumbers?.length) return result
       const service = ctx.get('attachments')
@@ -125,16 +125,18 @@ export function registerLinkedDraftTools(ctx, draft) {
       imagePaths: { type: 'array', maxItems: maxImages, items: { type: 'string' } }
     } }, output,
     async execute({ revision, imagePaths, ...patch }, exec) {
-      if (!inPublishSession(exec)) return unavailable
+      const sessionId = exec?.agent?.session?.id
+      if (!isPublishSession(sessionId)) return unavailable
       try {
         if (!Number.isSafeInteger(revision)) return { state: 'conflict', message: '请先读取当前草稿。' }
-        draft.read(revision)
+        const draft = drafts.forSession(sessionId)
+        await draft.read(revision)
         if (imagePaths !== undefined) {
           const media = imagePaths.length ? await workspaceImages(ctx, exec.agent, imagePaths, exec.signal) : { images: [] }
           patch.images = media.images.map((data, index) => ({ data, name: media.fileNames[index] }))
         }
         exec.signal?.throwIfAborted()
-        return { state: 'updated', ...describeDraft(draft.update(patch, revision)) }
+        return { state: 'updated', ...describeDraft(await draft.update(patch, revision)) }
       } catch (error) {
         exec.signal?.throwIfAborted()
         return { state: error.status === 409 ? 'conflict' : 'failed', message: clean(error.message, 220) }
@@ -172,8 +174,9 @@ export function registerChatPublish(ctx, workspace) {
       try {
         const signal = exec.signal
         signal?.throwIfAborted()
-        if (args.useLinkedDraft && session.id !== publishSession) return { state: 'unavailable', message: '请进入「发笔记」的 AI 对话发布左侧草稿。' }
-        const linked = args.useLinkedDraft ? workspace.publishDraft.read() : null
+        if (args.useLinkedDraft && !isPublishSession(session.id)) return { state: 'unavailable', message: '请进入「发笔记」的 AI 对话发布左侧草稿。' }
+        const sessionDraft = args.useLinkedDraft ? workspace.publishDrafts.forSession(session.id) : null
+        const linked = sessionDraft ? await sessionDraft.read() : null
         let paths = args.imagePaths
         const message = latest.get(session)
         if (!linked && paths === undefined && !message?.images.length) {
@@ -194,12 +197,12 @@ export function registerChatPublish(ctx, workspace) {
         const answer = decision?.answers.find(answer => answer.id === selectionId)
         if (answer?.custom || answer?.selected.length !== 1 || answer.selected[0] !== approve) return { state: 'cancelled' }
         signal?.throwIfAborted()
-        if (linked) workspace.publishDraft.read(linked.revision)
+        if (linked) await sessionDraft.read(linked.revision)
         const imageHashes = draft.images.map(image => createHash('sha256').update(image.buffer).digest('hex'))
         const requestId = createHash('sha256').update(JSON.stringify([session.id, media.fileNames ? null : message.id, draft.title, draft.body, draft.visibility, imageHashes]))
           .digest('hex').slice(0, 32)
         const result = await workspace.publish({ ...draft, accountId: status.account.id, requestId }, signal)
-        if (linked && result.state === 'published') workspace.publishDraft.clear(linked.revision)
+        if (linked && result.state === 'published') await sessionDraft.clear(linked.revision).catch(() => {})
         if (result.state === 'unknown') return { ...result, message: '发布结果未确认，请先到小红书创作中心核对。' }
         if (result.librarySaved === false) return { ...result, message: '笔记已提交到小红书，本地「我的笔记」暂未更新。可通过 noteId 查询。' }
         return result

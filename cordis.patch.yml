@@ -15,3 +15,5 @@
       name: '@local/dsh-xhs-workspace'
       isolate:
         speechToText: xhs-workspace-speech
+      config:
+        root: !!js dshHomePath('xhs-workspace')
