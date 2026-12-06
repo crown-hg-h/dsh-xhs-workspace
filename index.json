@@ -23,6 +23,15 @@
       },
       "versions": [
         {
+          "version": "0.2.35",
+          "publishTimestamp": 1796569381,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/crown-hg-h/dsh-xhs-workspace",
+            "commit": "2b12e25d51ebba0ec0daf9fe8fbe92826df37c69"
+          }
+        },
+        {
           "version": "0.2.34",
           "publishTimestamp": 1796567362,
           "source": {
