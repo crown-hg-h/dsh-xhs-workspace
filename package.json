@@ -1,0 +1,42 @@
+{
+  "name": "@local/dsh-xhs-workspace",
+  "version": "0.2.33",
+  "type": "module",
+  "description": "红薯笔记让你在 DSH 中浏览小红书笔记、收藏和评论，并对笔记提问。",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.png"
+  },
+  "files": [
+    "*.js",
+    "web",
+    "locale",
+    "icon.png",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "dependencies": {
+    "jsqr": "1.4.0",
+    "mediabunny": "1.66.5",
+    "pngjs": "7.0.0",
+    "playwright": "1.65.1"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  }
+}

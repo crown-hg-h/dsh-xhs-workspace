@@ -1,0 +1,17 @@
+- insert:
+    - id: xhs-workspace-speech-to-text
+      name: '@deepseek-ai/dsh-experimental-speech-to-text'
+      isolate:
+        speechToText: xhs-workspace-speech
+      config:
+        defaultProvider: sensevoice-local
+    - id: xhs-workspace-sensevoice
+      name: '@deepseek-ai/dsh-experimental-speech-to-text-sensevoice'
+      isolate:
+        speechToText: xhs-workspace-speech
+      config:
+        dataRoot: !!js dshHomePath('xhs-workspace', 'speech')
+    - id: dsh-xhs-workspace
+      name: '@local/dsh-xhs-workspace'
+      isolate:
+        speechToText: xhs-workspace-speech

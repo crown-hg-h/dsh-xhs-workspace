@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>红薯笔记</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <div class="workspace">
+    <nav class="navigation" aria-label="工作台导航">
+      <div class="brand"><img src="./icon.png" class="brand-icon" alt=""><strong>红薯笔记</strong></div>
+      <div class="nav-items">
+        <button id="publish-nav" type="button" class="nav-item"><span aria-hidden="true">✎</span>发笔记</button>
+        <button id="batch-nav" type="button" class="nav-item"><span aria-hidden="true">≋</span>AI 转译</button>
+        <button type="button" class="nav-item" data-scope="mine"><span aria-hidden="true">▤</span>我的笔记</button>
+        <button type="button" class="nav-item" data-scope="favorites" aria-current="page"><span aria-hidden="true">◇</span>全部收藏</button>
+        <div id="folders" class="folders"></div>
+      </div>
+      <div class="nav-footer">
+        <label class="import-label" for="import">↑ <span>导入 JSON</span></label>
+        <input id="import" class="file-field" type="file" accept=".json,application/json" aria-label="导入 JSON">
+      </div>
+    </nav>
+    <div class="stage">
+      <header class="topbar">
+        <button id="account" type="button" class="account button" aria-disabled="true"><i aria-hidden="true"></i><span>正在检查登录…</span></button>
+        <div id="top-actions" class="top-actions">
+          <button id="export" type="button" class="button">导出</button>
+          <button id="sync" type="button" class="button">同步收藏</button>
+          <button id="chat" type="button" class="button primary" aria-expanded="false"><span aria-hidden="true">✦</span> 问答</button>
+        </div>
+      </header>
+      <main class="main">
+        <div id="browser-view">
+          <div class="heading">
+            <div><h1 id="view-title">全部收藏</h1><p id="metadata" class="meta"></p></div>
+            <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" aria-label="搜索笔记" placeholder="搜索标题、作者、正文或评论"></label>
+          </div>
+          <p id="notice" role="status" hidden></p>
+          <div id="cards" class="cards"></div>
+          <div id="empty" class="empty" hidden></div>
+        </div>
+        <article id="reader" class="reader" hidden></article>
+        <section id="publish-view" aria-labelledby="publish-title" hidden>
+          <div class="heading">
+            <div>
+              <h1 id="publish-title">发笔记</h1>
+              <p class="meta">和 AI 共用这份草稿。对话里写好或改好的内容会自动填到这里。</p>
+            </div>
+          </div>
+          <form id="publish-form" method="post" action="./api/publish" aria-labelledby="publish-title">
+            <div class="publish-field">
+              <label for="note-title">标题 <span>必填</span></label>
+              <input id="note-title" name="title" maxlength="20" required>
+            </div>
+            <div class="publish-field">
+              <label for="note-body">正文 <span>最多 1000 字</span></label>
+              <textarea id="note-body" name="body" maxlength="1000" rows="5"></textarea>
+            </div>
+            <div class="publish-field">
+              <label for="note-images">配图 <span>必填</span></label>
+              <input id="note-images" name="images" type="file" accept="image/jpeg,image/png,.jpg,.jpeg,.png" multiple aria-describedby="note-images-help">
+              <p id="note-images-help" class="meta">1–18 张 JPG 或 PNG，按选择顺序发布。</p>
+              <div id="publish-images" class="publish-images" hidden></div>
+            </div>
+            <fieldset id="note-visibility" class="publish-visibility">
+              <legend>可见范围</legend>
+              <div class="publish-visibility-options">
+                <label><input type="radio" name="visibility" value="public" checked>公开可见</label>
+                <label><input type="radio" name="visibility" value="private">仅自己可见</label>
+                <label><input type="radio" name="visibility" value="mutuals">仅互关好友可见</label>
+              </div>
+            </fieldset>
+            <p id="draft-message" class="meta" role="status" hidden></p>
+            <p id="publish-status" class="meta" role="status"></p>
+            <div class="confirm-actions">
+              <button id="publish-login" type="button" class="button" hidden>打开创作中心</button>
+              <button id="publish-recheck" type="button" class="button" hidden>重新核对账号</button>
+              <button id="publish-reset" type="button" class="button" hidden>开始另一篇</button>
+              <button id="publish-preview" type="submit" class="button primary">预览笔记</button>
+            </div>
+          </form>
+        </section>
+        <section id="batch-view" aria-labelledby="batch-title" hidden>
+          <div class="heading batch-heading">
+            <div>
+              <h1 id="batch-title">AI 转译</h1>
+              <p class="meta">转译已同步的收藏和我的视频笔记，已有文字稿会跳过。</p>
+            </div>
+            <button id="batch-start" type="button" class="button primary">一键转译所有视频</button>
+          </div>
+          <div class="batch-panel">
+            <p id="batch-status" role="status"></p>
+            <div id="batch-results" hidden>
+              <progress id="batch-progress" aria-label="批量转译进度"></progress>
+              <p id="batch-current" class="meta" hidden></p>
+              <dl class="batch-counts">
+                <div><dt>新转译</dt><dd id="batch-ready">0</dd></div>
+                <div><dt>已有文字稿</dt><dd id="batch-existing">0</dd></div>
+                <div><dt>排队中</dt><dd id="batch-queued">0</dd></div>
+                <div><dt>失败</dt><dd id="batch-failed">0</dd></div>
+                <div id="batch-other-row" hidden><dt>图文跳过</dt><dd id="batch-other">0</dd></div>
+              </dl>
+              <details id="batch-failures" hidden>
+                <summary id="batch-failures-title">查看失败原因</summary>
+                <ul id="batch-error-list" class="batch-errors"></ul>
+              </details>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+  <dialog id="login" aria-labelledby="login-title">
+    <form method="dialog" class="dialog-close"><button class="button icon-button" type="submit" aria-label="关闭扫码窗口">×</button></form>
+    <h1 id="login-title">扫码登录小红书大陆版</h1>
+    <img id="login-qr" alt="小红书大陆版登录二维码" hidden>
+    <p id="login-status" class="meta" role="status"></p>
+    <div class="export-formats login-actions">
+      <button type="button" id="renew" class="button" autofocus>刷新二维码</button>
+      <button type="button" id="window-login" class="button">打开登录窗口</button>
+    </div>
+  </dialog>
+  <dialog id="confirm" aria-labelledby="confirm-title">
+    <h1 id="confirm-title">发送到小红书</h1>
+    <p id="confirm-target"></p>
+    <blockquote id="confirm-content"></blockquote>
+    <form method="dialog" class="confirm-actions">
+      <button type="submit" class="button" value="cancel" autofocus>取消</button>
+      <button type="submit" class="button primary" value="send">确认发送</button>
+    </form>
+  </dialog>
+  <dialog id="publish-confirm" aria-labelledby="publish-confirm-title">
+    <h1 id="publish-confirm-title">确认发布到小红书</h1>
+    <p id="publish-target" class="meta"></p>
+    <p id="publish-visibility-preview" class="meta"></p>
+    <h2 id="publish-note-preview"></h2>
+    <p id="publish-body-preview" class="body-copy"></p>
+    <div id="publish-images-preview" class="publish-images"></div>
+    <form method="dialog" class="confirm-actions">
+      <button type="submit" class="button" value="cancel" autofocus>返回编辑</button>
+      <button type="submit" class="button primary" value="publish">确认发布</button>
+    </form>
+  </dialog>
+  <dialog id="publish-photo" aria-labelledby="publish-photo-title">
+    <div class="publish-photo-head">
+      <h1 id="publish-photo-title">预览配图</h1>
+      <form method="dialog"><button class="button icon-button" type="submit" aria-label="关闭配图预览" autofocus>×</button></form>
+    </div>
+    <img id="publish-photo-image" alt="">
+    <div class="publish-photo-footer">
+      <button id="publish-photo-prev" type="button" class="button">上一张</button>
+      <p id="publish-photo-count" class="meta" role="status"></p>
+      <button id="publish-photo-next" type="button" class="button">下一张</button>
+    </div>
+  </dialog>
+  <dialog id="export-dialog" aria-labelledby="export-title">
+    <form method="dialog" class="dialog-close"><button class="button icon-button" type="submit" aria-label="关闭导出窗口" autofocus>×</button></form>
+    <h1 id="export-title">导出笔记</h1>
+    <p id="export-scope"></p>
+    <div class="export-formats">
+      <a id="export-json" class="button" download>JSON 备份</a>
+      <a id="export-markdown" class="button" download>主题 Markdown</a>
+    </div>
+    <hr>
+    <p class="meta">生成综述时，笔记标题和正文摘要会发给当前 DSH 模型。</p>
+    <button id="export-summary" type="button" class="button primary">生成带综述的 Markdown</button>
+    <p id="export-status" class="meta" role="status"></p>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,7 @@
+node_modules/
+*.tgz
+.env*
+.DS_Store
+.dsh/
+firefox-profile/
+library.json
