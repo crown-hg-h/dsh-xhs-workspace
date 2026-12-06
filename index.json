@@ -1,0 +1,37 @@
+{
+  "format": 1,
+  "title": {
+    "en": "RedNote Notebook",
+    "zh": "红薯笔记"
+  },
+  "plugins": [
+    {
+      "name": "@local/dsh-xhs-workspace",
+      "title": {
+        "en": "RedNote Notebook",
+        "zh": "红薯笔记"
+      },
+      "description": {
+        "en": "Manage RedNote notes and favorites, transcribe videos, and draft posts in DSH.",
+        "zh": "在 DSH 里管理小红书笔记和收藏、转写视频，并与 AI 一起起草图文。"
+      },
+      "icon": "icon.png",
+      "author": "crown-hg-h",
+      "homepage": "https://github.com/crown-hg-h/dsh-xhs-workspace#readme",
+      "repository": {
+        "url": "https://github.com/crown-hg-h/dsh-xhs-workspace"
+      },
+      "versions": [
+        {
+          "version": "0.2.34",
+          "publishTimestamp": 1796567362,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/crown-hg-h/dsh-xhs-workspace",
+            "commit": "e95dc089dececc5899aff7996d7595184079248e"
+          }
+        }
+      ]
+    }
+  ]
+}

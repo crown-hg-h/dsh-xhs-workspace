@@ -6,7 +6,7 @@
 
 ## 安装
 
-**DSH 桌面版**　打开「插件 → 添加插件」，粘贴本仓库的 GitHub 地址。安装后，从左栏打开「红薯笔记」。本版本在 macOS 上的 DSH Desktop 0.2.2-rc.5 验证。
+**DSH 桌面版**　打开「插件 → 添加插件」，粘贴 [GitHub 仓库地址](https://github.com/crown-hg-h/dsh-xhs-workspace)。安装后，从左栏打开「红薯笔记」。本版本在 macOS 上的 DSH Desktop 0.2.2-rc.5 验证。
 
 **本地安装包**　在包含插件 `package.json` 的目录中运行 `npm pack`，再从 DSH 的「添加插件」选择生成的 `.tgz`。
 
@@ -60,6 +60,6 @@
 
 ## 在 DSH「发现」中安装
 
-开启 DSH「插件 → 实验性插件 → 自定义插件索引」，再进入「发现」，通过「添加索引源」添加一个可信的 HTTPS 索引地址。社区目录可以在 [dsh.pub 提交页](https://dsh.pub/zh/submit/) 收录公开的 GitHub 插件仓库。
+开启 DSH「插件 → 实验性插件 → 自定义插件索引」，再进入「发现 → 添加索引源」，粘贴 [红薯笔记索引地址](https://raw.githubusercontent.com/crown-hg-h/dsh-xhs-workspace/main/index.json)。选中「红薯笔记」卡片即可安装。
 
 红薯笔记是独立的社区插件。
