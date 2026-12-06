@@ -60,6 +60,6 @@
 
 ## 在 DSH「发现」中安装
 
-开启 DSH「插件 → 实验性插件 → 自定义插件索引」，再进入「发现 → 添加索引源」，粘贴 [红薯笔记索引地址](https://raw.githubusercontent.com/crown-hg-h/dsh-xhs-workspace/main/index.json)。选中「红薯笔记」卡片即可安装。
+开启 DSH「插件 → 实验性插件 → 自定义插件索引」，再进入「发现 → 添加索引源」，粘贴 [红薯笔记索引地址](https://cdn.jsdelivr.net/gh/crown-hg-h/dsh-xhs-workspace@main/index.json)。选中「红薯笔记」卡片即可安装。如果无法访问该地址，可以使用 [GitHub 原始索引](https://raw.githubusercontent.com/crown-hg-h/dsh-xhs-workspace/main/index.json)。
 
 红薯笔记是独立的社区插件。
