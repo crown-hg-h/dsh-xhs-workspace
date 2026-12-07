@@ -134,6 +134,7 @@ function closeReader() {
   state.draft = ''
   state.reply = null
   transcriptView?.abort()
+  transcriptView = null
   $('reader').hidden = true
   $('reader').querySelector('video')?.pause()
   $('reader').replaceChildren()
@@ -733,7 +734,6 @@ function renderVideo(note, media, retry) {
 
 function renderTranscript(note) {
   const controller = new AbortController()
-  transcriptView = controller
   const { signal } = controller
   const scope = state.scope
   let timer
@@ -752,7 +752,7 @@ function renderTranscript(note) {
   transcript.append(heading, paragraphs)
   section.append(message, progress, transcript)
 
-  const control = button('AI 转译', async () => {
+  const control = button('生成文字稿', async () => {
     if (status === 'ready') {
       transcript.open = true
       heading.focus()
@@ -771,7 +771,7 @@ function renderTranscript(note) {
     const running = status === 'running'
     const waiting = status === 'queued'
     control.setAttribute('aria-disabled', String(running || waiting))
-    control.textContent = status === 'ready' ? '查看文字稿' : running ? '转译中…' : waiting ? '等待转译' : 'AI 转译'
+    control.textContent = status === 'ready' ? '查看文字稿' : running ? '转译中…' : waiting ? '等待转译' : '生成文字稿'
     progress.hidden = !running
     if (running && result.total > 0) {
       progress.max = result.total
@@ -802,7 +802,7 @@ function renderTranscript(note) {
   }
   signal.addEventListener('abort', () => clearTimeout(timer), { once: true })
   void poll()
-  return { section, control }
+  return { noteId: note.id, scope, section, control, abort: () => controller.abort() }
 }
 
 function confirmDeleteNote(note, title, report, control) {
@@ -850,7 +850,6 @@ async function deleteNote(id, accountId, report, control) {
 }
 
 function renderReader(note, detail, status = '') {
-  transcriptView?.abort()
   const article = $('reader')
   const tools = make('div', '', 'reader-actions')
   const original = make('a', '打开小红书原文 ↗', 'button')
@@ -859,7 +858,12 @@ function renderReader(note, detail, status = '') {
   original.rel = 'noopener noreferrer'
   tools.append(button('← 返回笔记', closeReader))
   if (!detail?.video) tools.append(original)
-  const transcription = detail?.video ? renderTranscript(note) : null
+  const canTranscribe = detail?.video || note.media === 'video'
+  if (!canTranscribe || transcriptView?.noteId !== note.id || transcriptView.scope !== state.scope) {
+    transcriptView?.abort()
+    transcriptView = canTranscribe ? renderTranscript(note) : null
+  }
+  const transcription = transcriptView
   if (transcription) tools.append(transcription.control)
   const title = detail?.title || note.title
   const ownNote = state.scope === 'mine'
@@ -875,8 +879,8 @@ function renderReader(note, detail, status = '') {
   article.append(make('h1', title))
   const info = [detail?.author || note.author, publication(detail?.published || note.published)].filter(Boolean).join(' · ')
   if (info) article.append(make('p', info, 'meta'))
+  if (transcription) article.append(transcription.section)
   if (detail?.video) {
-    article.append(transcription.section)
     article.append(renderVideo(note, detail.video, () => void refreshNote(note, detail)))
   } else if (detail?.images?.length) {
     const gallery = make('div', '', 'note-gallery')

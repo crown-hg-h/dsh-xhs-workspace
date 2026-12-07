@@ -3,7 +3,7 @@ import { access, mkdir } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import jsQR from 'jsqr'
 import { PNG } from 'pngjs'
-import { clean, COMMENT_ID, HOME, imageUrl, isNoteSite, normalizeNote, REDNOTE } from './data.js'
+import { clean, COMMENT_ID, HOME, imageUrl, isNoteSite, normalizeNote, notePageUrl, REDNOTE } from './data.js'
 import { installFirefox } from './browser-runtime.js'
 import { linuxLibraryEnvironment, prepareLinuxLibraries } from './linux-browser-libraries.js'
 import { checkCreator, creatorPublishUrl, deletePhotoOrVideoNote, publishPhotoNote } from './creator.js'
@@ -82,7 +82,8 @@ async function captureCards(page, { tab, boardId, noteId }) {
       const output = (Array.isArray(rows) ? rows : []).map(row => {
         const card = row.noteCard ?? row.note_card ?? row
         const id = row.id ?? row.noteId ?? row.note_id ?? card.noteId ?? card.note_id ?? card.id
-        const url = new URL('/explore/' + id, location.origin)
+        const fromProfile = !boardId && /^\/user\/profile\/[a-f0-9]{24}$/i.test(location.pathname)
+        const url = new URL((fromProfile ? location.pathname + '/' : '/explore/') + id, location.origin)
         const token = row.xsecToken ?? row.xsec_token ?? card.xsecToken ?? card.xsec_token
         if (token) { url.searchParams.set('xsec_token', token); url.searchParams.set('xsec_source', 'pc_user') }
         const type = card.type ?? card.noteType ?? card.note_type
@@ -450,7 +451,7 @@ export function createBrowser(root) {
     return null
   }
 
-  async function withAccount(operation, note) {
+  async function withAccount(operation, note, expectedAccount) {
     const previousOrigin = who?.origin
     const ctx = await browser()
     const page = await ctx.newPage()
@@ -458,7 +459,7 @@ export function createBrowser(root) {
       const home = (previousOrigin || HOME) + '/explore'
       let user = null
       if (note) {
-        await openNote(page, note)
+        await openNote(page, note, expectedAccount ?? who?.id)
         user = await account(page).catch(() => null)
         if (!user) {
           const identity = await ctx.newPage()
@@ -578,13 +579,20 @@ export function createBrowser(root) {
     })
   }
 
-  async function openNote(page, note) {
-    await page.goto(note.url, firstResponse)
+  async function openNote(page, note, accountId) {
+    await page.goto(notePageUrl(note, accountId), firstResponse)
+    const accessError = () => {
+      const url = new URL(page.url())
+      return url.origin === HOME && url.pathname === '/website-login/error' && url.searchParams.get('error_code') === '300013'
+        ? '小红书拒绝了这条笔记链接（300013），请重新同步收藏后重试。' : loginBlock(page)?.message
+    }
+    const blocked = accessError()
+    if (blocked) throw new Error(blocked)
     await page.waitForFunction(id => {
       const state = window.__INITIAL_STATE__?.note?.noteDetailMap
       return Boolean((state?.value ?? state)?.[id]?.note) || !!document.querySelector('#detail-title, #detail-desc')
     }, note.id, { timeout: 9000 }).catch(() => {
-      throw new Error('小红书没有返回这篇笔记，请尝试重新同步，或打开原文检查访问状态。')
+      throw new Error(accessError() || '小红书没有返回这篇笔记，请尝试重新同步，或打开原文检查访问状态。')
     })
     const current = new URL(page.url())
     if (!isNoteSite(current.origin) || current.pathname.split('/').at(-1) !== note.id) {
@@ -683,7 +691,7 @@ export function createBrowser(root) {
       return { title: clean(raw.title) || note.title, body: clean(raw.body, 12000), author: clean(raw.author) || note.author,
         published: Number.isFinite(raw.published) ? raw.published : null, images, video, comments, commentsAvailable,
         ...(commentsAvailable ? { commentsCheckedAt: Date.now() } : {}), more: includeComments && raw.more }
-    }, note)
+    }, note, expectedAccount)
   }
 
   async function comment(note, expectedAccount, content, commentId, signal) {
@@ -720,7 +728,7 @@ export function createBrowser(root) {
       if (!result) return { state: 'unknown' }
       if (response.ok() && (result.success === true || result.code === 0)) return { state: 'sent' }
       throw new Error(clean(result.msg || result.message) || '小红书拒绝了这次发送。')
-    }, note)
+    }, note, expectedAccount)
   }
 
   async function openCreatorLogin() {

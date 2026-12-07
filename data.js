@@ -6,6 +6,17 @@ export const COMMENT_ID = /^[a-zA-Z0-9_-]{1,100}$/
 export const SCOPES = ['favorites', 'mine']
 export const clean = (value, max = 300) => typeof value === 'string' ? value.trim().slice(0, max) : ''
 
+export function notePageUrl(note, accountId) {
+  const url = new URL(note.url, HOME)
+  // Earlier versions normalized links from the account's profile to /explore.
+  if (isNoteSite(url.origin) && ID.test(accountId ?? '') && ID.test(note.id) &&
+      url.pathname === '/explore/' + note.id && url.searchParams.get('xsec_source') === 'pc_user' &&
+      url.searchParams.get('xsec_token')) {
+    url.pathname = '/user/profile/' + accountId + '/' + note.id
+  }
+  return url.href
+}
+
 export function imageUrl(value) {
   if (typeof value !== 'string' || !value || value.length > 4096) return ''
   try {
@@ -25,6 +36,7 @@ export function normalizeNote(row) {
     const source = new URL(row.url, HOME)
     if (isNoteSite(source.origin) && source.pathname.split('/').at(-1) === id) {
       url.hostname = source.hostname
+      if (/^\/user\/profile\/[a-f0-9]{24}\/[a-f0-9]{24}$/i.test(source.pathname)) url.pathname = source.pathname
       for (const key of ['xsec_token', 'xsec_source']) {
         if (source.searchParams.has(key)) url.searchParams.set(key, source.searchParams.get(key))
       }

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { createBrowser } from './browser.js'
 import { publishInputLimit, validatePublish } from './creator.js'
 import { registerChatPublish, registerChatReply, registerLinkedDraftTools } from './chat-publish.js'
-import { clean, COMMENT_ID, ID, importReport, normalizeNote, queryNotes, SCOPES } from './data.js'
+import { clean, COMMENT_ID, ID, importReport, normalizeNote, notePageUrl, queryNotes, SCOPES } from './data.js'
 import { buildReport, reportMarkdown, summarizeReport } from './export.js'
 import { createPublishDrafts, describeDraft, isPublishSession } from './publish-draft.js'
 import { createVideoQuestion, renderVideoQuestion } from './video-question.js'
@@ -338,7 +338,7 @@ export function createWorkspace(root, browser = createBrowser(join(root, 'firefo
         const detail = data.details[note.id] ?? null
         const refreshComments = !hasReadComments(detail) ||
           (scope === 'mine' && (detail?.commentsCheckedAt ?? 0) < Date.parse(data.sync.mine?.time))
-        return json(response, 200, { note, detail, refreshComments })
+        return json(response, 200, { note: { ...note, url: notePageUrl(note, data.account?.id) }, detail, refreshComments })
       }
       if (request.method === 'GET' && path === '/api/export') {
         const scope = scopeOf(url.searchParams.get('scope'))
@@ -419,7 +419,7 @@ export function createWorkspace(root, browser = createBrowser(join(root, 'firefo
         if (path === '/api/detail') {
           const detail = await browser.detail(note, data.account?.id, input.expand === true)
           await store.put({ ...data, details: { ...data.details, [note.id]: detail } })
-          return { note, detail }
+          return { note: { ...note, url: notePageUrl(note, data.account?.id) }, detail }
         }
         if (input.confirm !== true) throw bad('请确认发送 1–500 字的评论。')
         return submitComment(data, note, commentText(input.content), input.commentId)
